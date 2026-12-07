@@ -135,7 +135,7 @@ export class SourceFile {
     private vaildateOffset(offset: number): void {
         if (!Number.isInteger(offset) || offset < 0 || offset > this.text.length) {
             throw new RangeError(
-                `Invalid source offset ${offset}; expected an integer in ` + `[0, ${this.text.length}]`
+                `Invalid source offset ${offset}; expected an integer in [0, ${this.text.length}]`
             );
         }
     }
