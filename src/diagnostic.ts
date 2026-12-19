@@ -19,3 +19,16 @@ export class ParserError extends Error {
         this.name = "ParserError";
     }
 }
+
+/**
+ * 表达式求值过程中产生的错误
+ */
+export class EvaluationError extends Error {
+    constructor(
+        message: string,
+        public readonly span: Span
+    ) {
+        super(message);
+        this.name = "EvaluationError";
+    }
+}
