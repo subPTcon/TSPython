@@ -1,10 +1,12 @@
 import type {
     BinaryExpr,
     Expr,
-    UnaryExpr
+    UnaryExpr,
+    NameExpr
 } from "./ast";
 
 import { EvaluationError } from "./diagnostic";
+import { Environment } from "./environment";
 import { TokenKind } from "./token";
 import { createInt } from "./value";
 import type { PyValue } from "./value";
@@ -16,6 +18,11 @@ import type { PyValue } from "./value";
  * 将表达式转换为运行时值
  */
 export class Evaluator {
+
+    constructor(
+        private readonly environment: Environment = new Environment()
+    ) {}
+
     /**
      * 求值器的公开入口
      * 
@@ -28,10 +35,7 @@ export class Evaluator {
                 return createInt(BigInt(expression.raw));
             
             case "Name":
-                throw new EvaluationError(
-                    `Name lookup is not supported yet: '${expression.name}'`,
-                    expression.span
-                );
+                return this.evaluateName(expression);
 
             case "Group":
                 return this.evaluate(expression.expression);
@@ -46,6 +50,24 @@ export class Evaluator {
             default:
                 return assertNever(expression);
         }
+    }
+
+    /**
+     * 求值名称表达式
+     * 
+     * 从当前运行时环境中查找名称对应的对象
+     */
+    private evaluateName(expression: NameExpr): PyValue {
+        const value = this.environment.get(expression.name);
+
+        if (value === undefined) {
+            throw new EvaluationError(
+                `name '${expression.name}' is not defined`,
+                expression.span
+            );
+        }
+
+        return value;
     }
 
     /**
@@ -114,7 +136,12 @@ function assertNever(value: never): never {
 
 /**
  * 便携求值入口
+ * 
+ * 如果未提供环境，则2使用一个新的空环境
  */
-export function evaluateExpression(expression: Expr): PyValue {
-    return new Evaluator().evaluate(expression);
+export function evaluateExpression(
+    expression: Expr,
+    environment?: Environment
+): PyValue {
+    return new Evaluator(environment).evaluate(expression);
 }
