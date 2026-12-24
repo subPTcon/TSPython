@@ -1,6 +1,6 @@
 import type { Expr } from "../src/ast";
 import { ParserError } from "../src/diagnostic";
-import { parseExpression } from "../src/parser";
+import { parseExpression, parseModule } from "../src/parser";
 import { SourceFile } from "../src/source";
 
 function assertEqual<T>(actual: T, expected: T): void {
@@ -59,9 +59,10 @@ function assertParseError(
   text: string,
   expectedStart: number,
   expectedEnd: number,
+  parseInput: (text: string) => unknown = parse,
 ): void {
   try {
-    parse(text);
+    parseInput(text);
   } catch (error) {
     if (!(error instanceof ParserError)) throw error;
     assertEqual(error.span.start, expectedStart);
@@ -90,3 +91,56 @@ assertEqual(binary.right.span.text, "(2 + 3)");
 assertParseError("answer = 42", 7, 8);
 assertParseError("1 + * 2", 4, 5);
 assertParseError("()", 1, 2);
+
+function parseFile(text: string) {
+  return parseModule(new SourceFile("test.py", text));
+}
+
+for (const text of ["", "\n# comment\n"]) {
+  const file = parseFile(text);
+  assertEqual(file.kind, "Module");
+  assertEqual(file.body.length, 0);
+  assertEqual(file.span.text, text);
+}
+
+// 连续换行不会生成额外的语句，最后一条语句也可以直接以 EOF 结束。
+for (const newline of ["\n", "\r", "\r\n"]) {
+  const text = ["x = 10", "", "y = x * 2", "y + 1", "", ""].join(newline);
+  const module = parseFile(text);
+  assertEqual(module.body.length, 3);
+  const [first, second, third] = module.body;
+  if (first?.kind !== "Assign" || second?.kind !== "Assign" || third?.kind !== "ExprStmt") {
+    throw new Error("Expected two assignments followed by an expression");
+  }
+  assertEqual(first.target.name, "x");
+  assertEqual(shape(first.value), "10");
+  assertEqual(second.target.name, "y");
+  assertEqual(shape(second.value), "Star(x,2)");
+  assertEqual(shape(third.expression), "Plus(y,1)");
+  assertEqual(module.span.text, text);
+}
+
+// 语句范围不包含行尾注释，模块范围覆盖整个文件。
+const code = "# heading\r\n  x = 1 + 2 * 3 # comment\r\n\r\nx + 4";
+const file = parseFile(code);
+assertEqual(file.span.text, code);
+assertEqual(file.body.length, 2);
+const [assignment, last] = file.body;
+if (assignment?.kind !== "Assign" || last?.kind !== "ExprStmt") {
+  throw new Error("Expected an assignment followed by an expression");
+}
+assertEqual(assignment.target.span.text, "x");
+assertEqual(assignment.value.span.text, "1 + 2 * 3");
+assertEqual(assignment.span.text, "x = 1 + 2 * 3");
+assertEqual(shape(assignment.value), "Plus(1,Star(2,3))");
+assertEqual(last.span.text, "x + 4");
+assertEqual(shape(last.expression), "Plus(x,4)");
+
+assertParseError("1 = 2", 0, 1, parseFile);
+assertParseError("-x = 1", 0, 2, parseFile);
+assertParseError("x =\n", 3, 4, parseFile);
+assertParseError("x = 1\ny =", 9, 9, parseFile);
+assertParseError("x + 1 = 2", 0, 5, parseFile);
+assertParseError("x =", 3, 3, parseFile);
+assertParseError("x = 1 y", 6, 7, parseFile);
+assertParseError("x = y = 1", 6, 7, parseFile);

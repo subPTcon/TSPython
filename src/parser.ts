@@ -380,7 +380,7 @@ export class Parser {
 
             this.expect(
                 TokenKind.Newline,
-                "Expected. newline after statement"
+                "Expected newline after statement"
             );
 
             // 跳过额外的空行
@@ -406,4 +406,9 @@ export class Parser {
 
 export function parseExpression(source: SourceFile): Expr {
     return new Parser(source).parse();
+}
+
+/** 解析整个源文件，保留所有语句的源码顺序。 */
+export function parseModule(source: SourceFile): Module {
+    return new Parser(source).parseModule();
 }
