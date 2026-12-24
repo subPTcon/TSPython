@@ -1,7 +1,9 @@
 import type {
     BinaryExpr,
     BinaryOperator,
-    Expr
+    Expr,
+    Module,
+    Stmt
 } from "./ast";
 import { ParserError } from "./diagnostic";
 import { Lexer } from "./lexer";
@@ -40,7 +42,7 @@ export class Parser {
      */
     private current: Token;
 
-    constructor(source: SourceFile) {
+    constructor(private readonly source: SourceFile) {
         this.lexer = new Lexer(source);
 
         // 读取第一个 Token，建立初始解析状态
@@ -293,6 +295,112 @@ export class Parser {
         }
 
         return previous;
+    }
+
+    /**
+     * 检查当前 Token 是否为指定类型
+     * 
+     * 该方法不会消费 Token
+     * 
+     * @param kind
+     * @returns 
+     */
+    private check(kind: TokenKind): boolean {
+        return this.current.kind === kind;
+    }
+
+    /**
+     * 解析单条语句
+     * 
+     * 当前支持：
+     * 1.赋值语句
+     * 2.表达式语句
+     */
+    private parseStatement(): Stmt {
+        // 首先尝试解析一个表达式
+        const expression = this.parseExpression();
+
+        // 如果后面没有等号，则构造表达式语句
+        if (!this.check(TokenKind.Equal)) {
+            return {
+                kind: "ExprStmt",
+                expression,
+                span: expression.span
+            }
+        }
+
+        // 当前只允许简单名称作为赋值目标
+        if (expression.kind !== "Name") {
+            throw new ParserError(
+                "Invalid assignment target",
+                expression.span
+            );
+        }
+
+        // 消费等号
+        this.advance();
+
+        // 解析赋值语句右侧的表达式
+        const value = this.parseExpression();
+
+        return {
+            kind: "Assign",
+            target: expression,
+            value,
+            span: new Span(
+                this.source,
+                expression.span.start,
+                value.span.end
+            )
+        };
+    }
+
+    /**
+     * 解析完整模块
+     * 
+     * 支持多条语句、空行以及文件末尾没有换行符的情况
+     */
+    parseModule(): Module {
+        const body: Stmt[] = [];
+
+        // 跳过文件开头的空行
+        this.skipNewlines();
+
+        while (!this.check(TokenKind.EOF)) {
+            // 解析一条完整语句
+            const statement = this.parseStatement();
+
+            body.push(statement);
+
+            // 最后一条语句可以直接以EOF结束
+            if (this.check(TokenKind.EOF)) {
+                break;
+            }
+
+
+            this.expect(
+                TokenKind.Newline,
+                "Expected. newline after statement"
+            );
+
+            // 跳过额外的空行
+            this.skipNewlines();
+        }
+
+        this.expect(
+            TokenKind.EOF,
+            "Expected end of input"
+        );
+
+        return {
+            kind: "Module",
+            body,
+            span: new Span(
+                this.source,
+                0,
+                this.source.length
+            )
+        };
     }
 }
 
